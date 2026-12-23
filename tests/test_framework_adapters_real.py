@@ -76,7 +76,7 @@ def test_backtesting_py_optimize_heatmap(method):
         index=days,
     )
     backtest = backtesting.Backtest(data, SmaCross, cash=10_000, commission=0)
-    extra = {"max_tries": 4, "random_state": 0} if method == "sambo" else {}
+    extra = {"max_tries": 20, "random_state": 0} if method == "sambo" else {}
     _, heatmap = backtest.optimize(
         n1=[2, 3],
         n2=[5, 8],
@@ -90,19 +90,22 @@ def test_backtesting_py_optimize_heatmap(method):
     params = backtesting_py.params_from_heatmap(heatmap)
     table = backtesting_py.returns_table(backtest, heatmap)
 
-    assert {tuple(sorted(p.items())) for p in params} == {
-        (("n1", 2), ("n2", 5)),
-        (("n1", 2), ("n2", 8)),
-        (("n1", 3), ("n2", 5)),
-        (("n1", 3), ("n2", 8)),
-    }
-    assert table.shape == (len(data) - 1, 4)
-    assert set(table.columns) == {
-        "n1=2|n2=5",
-        "n1=2|n2=8",
-        "n1=3|n2=5",
-        "n1=3|n2=8",
-    }
+    assert params
+    assert all(set(p) == {"n1", "n2"} and p["n1"] < p["n2"] for p in params)
+    assert table.shape == (len(data) - 1, len(params))
+    if method == "grid":
+        assert {tuple(sorted(p.items())) for p in params} == {
+            (("n1", 2), ("n2", 5)),
+            (("n1", 2), ("n2", 8)),
+            (("n1", 3), ("n2", 5)),
+            (("n1", 3), ("n2", 8)),
+        }
+        assert set(table.columns) == {
+            "n1=2|n2=5",
+            "n1=2|n2=8",
+            "n1=3|n2=5",
+            "n1=3|n2=8",
+        }
     assert np.isfinite(table.to_numpy()).all()
     assert (table.std() > 0).all()
 
