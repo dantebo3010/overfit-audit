@@ -12,7 +12,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from overfit_audit.adapters import backtesting_py, vectorbt as vectorbt_adapter
+from overfit_audit.adapters import backtesting_py
+from overfit_audit.adapters import vectorbt as vectorbt_adapter
+
+try:
+    from backtesting import Strategy
+except ImportError:  # backtesting.py is only installed in its adapter job
+    Strategy = object
 
 
 def _require(module_name):
@@ -31,27 +37,32 @@ def _prices(periods=120):
     return days, close
 
 
+class SmaCross(Strategy):
+    """Module-level so backtesting.py can pickle it for its workers."""
+
+    n1 = 2
+    n2 = 5
+
+    def init(self):
+        from backtesting.test import SMA
+
+        self.sma1 = self.I(SMA, self.data.Close, self.n1)
+        self.sma2 = self.I(SMA, self.data.Close, self.n2)
+
+    def next(self):
+        from backtesting.lib import crossover
+
+        if crossover(self.sma1, self.sma2):
+            self.buy()
+        elif crossover(self.sma2, self.sma1):
+            self.position.close()
+
+
 @pytest.mark.parametrize("method", ["grid", "sambo"])
 def test_backtesting_py_optimize_heatmap(method):
     backtesting = _require("backtesting")
     if method == "sambo":
         _require("sambo")
-    from backtesting.lib import crossover
-    from backtesting.test import SMA
-
-    class SmaCross(backtesting.Strategy):
-        n1 = 2
-        n2 = 5
-
-        def init(self):
-            self.sma1 = self.I(SMA, self.data.Close, self.n1)
-            self.sma2 = self.I(SMA, self.data.Close, self.n2)
-
-        def next(self):
-            if crossover(self.sma1, self.sma2):
-                self.buy()
-            elif crossover(self.sma2, self.sma1):
-                self.position.close()
 
     days, close = _prices()
     data = pd.DataFrame(
@@ -114,7 +125,7 @@ def test_vectorbt_ma_run_combs():
     table = vectorbt_adapter.returns_table(portfolio)
 
     assert table.shape == (len(price), 6)
-    assert "fast=2|slow=3" in table.columns
-    assert "fast=5|slow=8" in table.columns
+    assert "fast_window=2|slow_window=3" in table.columns
+    assert "fast_window=5|slow_window=8" in table.columns
     assert np.isfinite(table.to_numpy()).all()
     assert (table.std() > 0).all()
